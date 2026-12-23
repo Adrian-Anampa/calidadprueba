@@ -1,0 +1,16 @@
+apiVersion: 1
+datasources:
+  - name: CalidadDB
+    uid: calidaddb
+    type: postgres
+    access: proxy
+    url: db:5432
+    user: calidad
+    secureJsonData:
+      password: calidad
+    jsonData:
+      database: calidad
+      sslmode: disable
+      postgresVersion: 1600
+    isDefault: true
+    editable: false

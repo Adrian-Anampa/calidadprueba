@@ -1,0 +1,71 @@
+# Entorno de PRUEBAS de calidad de aire, independiente de Agrinode.
+# Contenedores, red, volúmenes y puerto propios: no toca nada de agro-*.
+#   Levantar:  docker compose up -d --build
+#   Borrar todo (contenedores + datos):  docker compose down -v
+name: calidadaire
+
+services:
+  db:
+    image: timescale/timescaledb:2.29.0-pg16   # ya descargada; se usa como PostgreSQL normal
+    container_name: calidad-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: calidad
+      POSTGRES_PASSWORD: calidad
+      POSTGRES_DB: calidad
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U calidad -d calidad"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 256m
+    # Sin "ports": la base solo es accesible dentro de este entorno.
+
+  grafana:
+    image: grafana/grafana-oss:13.0.2
+    container_name: calidad-grafana
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      # Ver el tablero sin iniciar sesión (solo lectura).
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/calidad_aire.json
+      # Cookie distinta a la de Agrinode: ambos Grafana están en "localhost" y,
+      # con el mismo nombre de cookie, entrar en uno cerraría la sesión del otro.
+      GF_AUTH_LOGIN_COOKIE_NAME: grafana_session_calidad
+    ports:
+      - "${GRAFANA_PORT:-3003}:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    mem_limit: 384m
+
+  ingestor:
+    build: ./ingestor
+    container_name: calidad-ingestor
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DSN: postgresql://calidad:calidad@db:5432/calidad
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+
+volumes:
+  db_data:
+  grafana_data:
